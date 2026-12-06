@@ -1,0 +1,88 @@
+name: release
+
+# Publishing is driven by a tag, never by a push to main.
+#   1. bump <Version> in src/ClipToFile.csproj
+#   2. git commit -am "chore: release v0.1.1"
+#   3. git tag v0.1.1 && git push origin main --tags
+#
+# There is no package registry: the release attaches the published single file and its
+# checksum. The binary is framework-dependent, so users need the .NET 10 Desktop Runtime.
+#
+# "Run workflow" in the Actions tab is a dry run: it builds and verifies, and never creates
+# a release.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build and release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Tag matches the csproj version
+        if: github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $version = (dotnet msbuild src -getProperty:Version).Trim()
+          $tag = $env:GITHUB_REF_NAME -replace '^v', ''
+          Write-Host "tag: $tag"
+          Write-Host "csproj: $version"
+          if ($tag -ne $version) {
+            Write-Error "tag $tag does not match csproj version $version"
+            exit 1
+          }
+
+      - name: Build
+        run: dotnet build src -c Release --nologo -warnaserror
+
+      - name: Publish single file
+        run: dotnet publish src -c Release -r win-x64 --self-contained false -o publish
+
+      - name: The binary answers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & ./publish/clip-to-file.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "clip-to-file --help exited $LASTEXITCODE" }
+          exit 0
+
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash publish/clip-to-file.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  clip-to-file.exe" | Out-File -Encoding ascii -NoNewline clip-to-file.exe.sha256
+          Get-Content clip-to-file.exe.sha256
+
+      - name: Create the release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" `
+            --verify-tag `
+            --title "$env:GITHUB_REF_NAME" `
+            --generate-notes `
+            publish/clip-to-file.exe `
+            clip-to-file.exe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clip-to-file-win-x64
+          path: |
+            publish/clip-to-file.exe
+            clip-to-file.exe.sha256
