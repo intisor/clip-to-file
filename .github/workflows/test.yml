@@ -1,0 +1,68 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: .NET ${{ matrix.dotnet }} on windows
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dotnet: ['10.0.x']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.dotnet }}
+
+      - name: Build
+        run: dotnet build src -c Release --nologo -warnaserror
+
+      - name: Publish single file
+        run: dotnet publish src -c Release -r win-x64 --self-contained false -o publish
+
+      - name: --help exits 0
+        shell: pwsh
+        run: |
+          ./publish/clip-to-file.exe --help | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "expected exit 0"; exit 1 }
+
+      - name: An unknown flag exits 2
+        shell: pwsh
+        run: |
+          ./publish/clip-to-file.exe --nope 2>&1 | Out-Host
+          if ($LASTEXITCODE -ne 2) { Write-Error "expected exit 2, got $LASTEXITCODE"; exit 1 }
+
+      - name: --min-chars validates its value
+        shell: pwsh
+        run: |
+          ./publish/clip-to-file.exe --min-chars 0 2>&1 | Out-Host
+          if ($LASTEXITCODE -ne 2) { Write-Error "expected exit 2, got $LASTEXITCODE"; exit 1 }
+
+      # The clipboard is a desktop resource and is not guaranteed to be available to a
+      # non-interactive CI session, so this step informs rather than gates the build.
+      - name: One-shot mode writes a clip
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # Put a large block of text on the clipboard, run one pass, and assert a file appeared.
+          $text = ('const x = 1;' + "`n") * 400
+          Set-Clipboard -Value $text
+          $dir = Join-Path $PWD 'clips'
+          ./publish/clip-to-file.exe --once --quiet --dir $dir --min-chars 100
+          $files = Get-ChildItem $dir -Filter *.js
+          if ($files.Count -lt 1) { Write-Error "no clip written"; exit 1 }
+          $files | Select-Object Name, Length | Format-Table | Out-Host
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clip-to-file-win-x64
+          path: publish/clip-to-file.exe
