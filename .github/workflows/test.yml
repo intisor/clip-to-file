@@ -39,6 +39,7 @@ jobs:
 
       # Writing to stderr would trip GitHub's `$ErrorActionPreference = 'stop'` wrapper, so
       # the expected-failure runs silence every stream and assert on the exit code only.
+      # `exit 0` at the end clears the latched non-zero $LASTEXITCODE for the wrapper.
       - name: An unknown flag exits 2
         shell: pwsh
         run: |
@@ -47,6 +48,7 @@ jobs:
           $code = $LASTEXITCODE
           if ($code -ne 2) { throw "expected exit 2 for an unknown flag, got $code" }
           Write-Host "unknown flag correctly exited $code"
+          exit 0
 
       - name: --min-chars rejects a non-positive value
         shell: pwsh
@@ -56,6 +58,7 @@ jobs:
           $code = $LASTEXITCODE
           if ($code -ne 2) { throw "expected exit 2 for --min-chars 0, got $code" }
           Write-Host "--min-chars 0 correctly exited $code"
+          exit 0
 
       # The clipboard is a desktop resource and is not guaranteed to be available to a
       # non-interactive CI session, so this step informs rather than gates the build.
