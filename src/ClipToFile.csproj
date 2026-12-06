@@ -11,9 +11,10 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Framework-dependent single file: ~200 KB, needs the .NET 10 Desktop Runtime.
+         Compression is only valid for self-contained bundles (NETSDK1176), so it is off. -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
 </Project>
