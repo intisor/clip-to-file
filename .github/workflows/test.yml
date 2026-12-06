@@ -32,20 +32,30 @@ jobs:
       - name: --help exits 0
         shell: pwsh
         run: |
-          ./publish/clip-to-file.exe --help | Out-Host
-          if ($LASTEXITCODE -ne 0) { Write-Error "expected exit 0"; exit 1 }
+          $ErrorActionPreference = 'Continue'
+          & ./publish/clip-to-file.exe --help | Out-Host
+          $code = $LASTEXITCODE
+          if ($code -ne 0) { throw "expected exit 0, got $code" }
 
+      # Writing to stderr would trip GitHub's `$ErrorActionPreference = 'stop'` wrapper, so
+      # the expected-failure runs silence every stream and assert on the exit code only.
       - name: An unknown flag exits 2
         shell: pwsh
         run: |
-          ./publish/clip-to-file.exe --nope 2>&1 | Out-Host
-          if ($LASTEXITCODE -ne 2) { Write-Error "expected exit 2, got $LASTEXITCODE"; exit 1 }
+          $ErrorActionPreference = 'Continue'
+          & ./publish/clip-to-file.exe --nope *> $null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "expected exit 2 for an unknown flag, got $code" }
+          Write-Host "unknown flag correctly exited $code"
 
-      - name: --min-chars validates its value
+      - name: --min-chars rejects a non-positive value
         shell: pwsh
         run: |
-          ./publish/clip-to-file.exe --min-chars 0 2>&1 | Out-Host
-          if ($LASTEXITCODE -ne 2) { Write-Error "expected exit 2, got $LASTEXITCODE"; exit 1 }
+          $ErrorActionPreference = 'Continue'
+          & ./publish/clip-to-file.exe --min-chars 0 *> $null
+          $code = $LASTEXITCODE
+          if ($code -ne 2) { throw "expected exit 2 for --min-chars 0, got $code" }
+          Write-Host "--min-chars 0 correctly exited $code"
 
       # The clipboard is a desktop resource and is not guaranteed to be available to a
       # non-interactive CI session, so this step informs rather than gates the build.
