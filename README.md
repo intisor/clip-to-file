@@ -1,6 +1,7 @@
 # clip-to-file
 
 <p>
+  <a href="https://github.com/intisor/clip-to-file/actions/workflows/test.yml"><img alt="tests" src="https://github.com/intisor/clip-to-file/actions/workflows/test.yml/badge.svg"></a>
   <img alt="platform" src="https://img.shields.io/badge/.NET-10-512bd4?style=flat-square&labelColor=111">
   <img alt="windows" src="https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square">
   <img alt="build" src="https://img.shields.io/badge/build-0_warnings_0_errors-2ea44f?style=flat-square">
