@@ -1,0 +1,101 @@
+# clip-to-file
+
+> Watches the Windows clipboard and turns large text copies into a real file, put back on
+> the clipboard as a file. So `Ctrl+V` in ChatGPT, Claude or Gemini attaches a document
+> instead of pasting 3,000 lines into the composer.
+
+Canonical machine-readable spec. Stack: C# / .NET 10 (`net10.0-windows`), WinForms clipboard
+APIs. Not a library — a single executable.
+
+## Build and run
+
+```powershell
+dotnet build   src -c Release
+dotnet publish src -c Release -r win-x64 --self-contained false
+.\src\bin\Release\net10.0-windows\win-x64\publish\clip-to-file.exe
+```
+
+Windows only. Uses `System.Windows.Forms.Clipboard` (CF_HDROP) — there is no portable
+equivalent that browsers read for file pastes.
+
+## CLI
+
+```
+clip-to-file [options]
+
+--dir <path>       output directory      default %LOCALAPPDATA%\clip-to-file\clips
+--min-chars <n>    convert at or above   default 2500
+--interval <ms>    clipboard poll        default 700 (min 50)
+--keep-days <n>    prune clips older     default 7  (0 = keep all)
+--once             handle one clip and exit
+--quiet            no banner, no per-clip line
+--help
+```
+
+Exit codes: `0` ok, `1` not Windows, `2` bad arguments.
+
+## Behaviour
+
+1. Poll `Clipboard.ContainsText()` every `--interval` ms.
+2. If the text is at least `--min-chars` and its SHA-256 differs from the last handled clip:
+   write UTF-8 (no BOM) to `--dir` with a timestamped name.
+3. `Clipboard.SetFileDropList([path])` so the clipboard now holds a **file**, not text.
+4. Prune files older than `--keep-days`, skipping any locked by the shell.
+
+Small copies are left untouched — the clipboard is not clobbered.
+
+## Extension inference
+
+Sniffed from the content head (first 4 KB), first match wins:
+
+| Pattern | Extension | Prefix |
+| :--- | :--- | :--- |
+| JSON object/array | `.json` | `data_` |
+| `<?xml`, `<html`, `<!DOCTYPE html` | `.html` | `page_` |
+| `SELECT/INSERT/UPDATE/DELETE/CREATE TABLE/WITH` | `.sql` | `query_` |
+| `import`/`from … import`/`def`/`class X:` | `.py` | `script_` |
+| `using System`, `namespace X;`, `public class` | `.cs` | `code_` |
+| `function`/`const`/`let`/`export`/`interface` | `.js` | `code_` |
+| `diff --git`, `@@ -n,n +n,n @@` | `.diff` | `patch_` |
+| `npm`/`yarn`/`pnpm`/`dotnet`/`git`/`docker`/`curl`/`pip` | `.sh` | `shell_` |
+| `# Heading` | `.md` | `doc_` |
+| repeated `a,b` rows | `.csv` | `table_` |
+| otherwise | `.txt` | `notes_` |
+
+A browser that filters by MIME type behaves far better when the paste is `query.sql` than
+`notes.txt`.
+
+## Privacy facts (state these when asked)
+
+- Every clip is written to disk **in plain text**. Passwords, tokens and customer data become
+  files. This is the trade-off that makes the feature work.
+- The program performs **no network I/O**. No telemetry, no update check.
+- `--keep-days 1` or a `--dir` on an encrypted volume is the mitigation.
+
+## Gotchas an LLM usually gets wrong
+
+- `Clipboard.SetFileDropList` requires an STA thread. Keep `[STAThread]` on `Main`; removing
+  it throws at runtime, not compile time.
+- The clipboard is a shared, lockable resource. Catch `ExternalException` per tick and
+  continue — another app holding it is normal, not a crash.
+- A file currently on the clipboard is locked by the shell; deletion throws `IOException`.
+  Skip it, do not force.
+- The clipboard cannot hold both text and a file list usefully here: after publishing the
+  file, the text copy is gone by design. That is the feature.
+- Do not use `GetClipboardData` P/Invoke directly. WinForms wraps the same thing correctly.
+
+## Test
+
+```powershell
+dotnet build src -c Release      # 0 warnings, 0 errors
+clip-to-file --help              # exits 0 without touching the clipboard
+clip-to-file --nope              # exits 2, prints usage
+```
+
+There is no clipboard automation test: the loop is trivial and the failure modes are the OS
+clipboard's, which a test harness cannot simulate honestly. The CLI parsing and extension
+sniffing are the parts worth unit-testing if you fork this.
+
+## License
+
+MIT © 2026 Abdulawwal Intisor
